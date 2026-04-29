@@ -3,6 +3,7 @@ import { deepMerge } from './utils';
 
 const SETTINGS_KEY = 'chattonote-settings';
 const HISTORY_KEY = 'chattonote-history';
+const MAX_HISTORY_SIZE = 200;
 
 export async function loadSettings(): Promise<AppSettings> {
   const result = await browser.storage.local.get(SETTINGS_KEY);
@@ -25,7 +26,7 @@ export async function addExportHistory(url: string): Promise<void> {
   const history = await getExportHistory();
   if (history.includes(url)) return;
   history.push(url);
-  if (history.length > 200) history.splice(0, history.length - 200);
+  if (history.length > MAX_HISTORY_SIZE) history.splice(0, history.length - MAX_HISTORY_SIZE);
   await browser.storage.local.set({ [HISTORY_KEY]: history });
 }
 

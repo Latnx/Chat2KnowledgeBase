@@ -84,8 +84,8 @@ function cleanGemini(doc: Document): void {
         } else {
           const codeEl = doc.createElement('code');
           codeEl.className = `language-${lang}`;
-          codeEl.innerHTML = pre.innerHTML;
-          pre.innerHTML = '';
+          codeEl.textContent = pre.textContent;
+          pre.textContent = '';
           pre.appendChild(codeEl);
         }
       }

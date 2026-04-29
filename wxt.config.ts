@@ -1,6 +1,11 @@
 import { defineConfig } from 'wxt';
 import tailwindcss from '@tailwindcss/vite';
 
+// Generate a stable extension key by running:
+//   npx wxt key
+// For now, use this placeholder — replace with the output of `wxt key`.
+const EXTENSION_KEY = process.env['WXT_EXTENSION_KEY'] || '';
+
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
@@ -25,6 +30,7 @@ export default defineConfig({
         '128': 'icon/128.png',
       },
     },
+    ...(EXTENSION_KEY ? { key: EXTENSION_KEY } : {}),
   },
   vite: () => ({
     plugins: [tailwindcss()],

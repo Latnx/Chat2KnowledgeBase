@@ -38,6 +38,7 @@ export interface SummarizerConfig {
   baseUrl?: string;
   model?: string;
   maxTokens?: number;
+  timeoutMs?: number;
 }
 
 export interface ExportConfig {
@@ -58,38 +59,8 @@ export interface AppSettings {
   export: ExportConfig;
   restApi: RestApiConfig;
   enabledPlatforms: Platform[];
-  customPrompt: string;
+  modePrompts: Record<SummaryMode, string>;
 }
-
-export const DEFAULT_PROMPT = `你是一个知识管理助手。请将以下与大模型的对话总结为一篇结构化的知识库文章。
-
-要求:
-1. 生成一个简洁、描述性的标题
-2. 提取核心问题和讨论要点
-3. 保留关键的技术细节、代码片段和结论
-4. 删除寒暄、重复、无效的交互
-5. 添加3-5个适当的标签
-6. 使用 Markdown 格式，结构清晰
-
-输出格式 (严格遵循):
----TITLE---
-[标题]
-
----TAGS---
-[tag1, tag2, tag3]
-
----BODY---
-## 核心问题
-[提取的核心问题]
-
-## 关键结论
-[提取的关键结论和要点]
-
----
-
-以下是对话内容:
-
-{{conversation}}`;
 
 export const PLATFORM_CONFIG: Record<Platform, { name: string; urlPattern: string[] }> = {
   chatgpt: { name: 'ChatGPT', urlPattern: ['https://chatgpt.com/*'] },
@@ -117,5 +88,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     vault: '',
   },
   enabledPlatforms: ['chatgpt', 'claude', 'gemini', 'deepseek', 'qwen'],
-  customPrompt: '',
+  modePrompts: {
+    structured: '',
+    condensed: '',
+    knowledge: '',
+  },
 };

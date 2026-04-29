@@ -1,5 +1,9 @@
 import type { ExtractedConversation } from '../shared/types';
 
+const MAX_MESSAGE_CHARS = 4000;
+const MAX_TOOL_OUTPUT_CHARS = 600;
+const MAX_TOTAL_CHARS = 50_000;
+
 export function formatConversation(conversation: ExtractedConversation): string {
   const parts: string[] = [];
   parts.push(`# 对话来源: ${conversation.platform.toUpperCase()}`);
@@ -7,40 +11,44 @@ export function formatConversation(conversation: ExtractedConversation): string 
   if (conversation.createdAt) parts.push(`时间: ${conversation.createdAt}`);
   parts.push('');
 
+  let totalChars = 0;
+
   for (const msg of conversation.messages) {
     const heading = msg.role === 'user' ? '## User' : '## Assistant';
+
+    let msgContent = msg.content;
+    if (msgContent.length > MAX_MESSAGE_CHARS) {
+      msgContent = msgContent.slice(0, MAX_MESSAGE_CHARS) + '\n\n[...内容过长，已截断...]';
+    }
+
     parts.push(heading);
     parts.push('');
-    parts.push(msg.content);
-    if (msg.thinkingContent) {
-      parts.push('');
-      parts.push('> **思考过程**');
-      parts.push('> ' + msg.thinkingContent.split('\n').join('\n> '));
-    }
+    parts.push(msgContent);
+
     if (msg.toolCalls && msg.toolCalls.length > 0) {
       parts.push('');
       for (const tc of msg.toolCalls) {
-        parts.push(`**工具调用: ${tc.name}**`);
-        parts.push('```');
-        parts.push(tc.input);
-        parts.push('```');
-        if (tc.output) {
-          parts.push('输出:');
-          parts.push('```');
-          parts.push(tc.output);
-          parts.push('```');
+        parts.push(`> 工具: ${tc.name}`);
+        if (tc.output && tc.output.length > MAX_TOOL_OUTPUT_CHARS) {
+          parts.push(`> 输出: ${tc.output.slice(0, MAX_TOOL_OUTPUT_CHARS)}...`);
+        } else if (tc.output) {
+          parts.push(`> 输出: ${tc.output}`);
         }
       }
     }
     parts.push('');
+
+    totalChars += msgContent.length;
+    if (totalChars > MAX_TOTAL_CHARS) {
+      parts.push('[后续对话已省略...]');
+      break;
+    }
   }
 
   return parts.join('\n');
 }
 
-export function structuredPrompt(conversation: ExtractedConversation): string {
-  const formatted = formatConversation(conversation);
-  return `你是一个知识管理助手。请将以下与大模型的对话总结为一篇结构化的知识库文章。
+export const STRUCTURED_PROMPT_TPL = `你是一个知识管理助手。请将以下与大模型的对话总结为一篇结构化的知识库文章。
 
 要求:
 1. 生成一个简洁、描述性的标题
@@ -68,12 +76,13 @@ export function structuredPrompt(conversation: ExtractedConversation): string {
 
 以下是对话内容:
 
-${formatted}`;
+{{conversation}}`;
+
+export function structuredPrompt(conversation: ExtractedConversation): string {
+  return STRUCTURED_PROMPT_TPL.replace('{{conversation}}', formatConversation(conversation));
 }
 
-export function condensedPrompt(conversation: ExtractedConversation): string {
-  const formatted = formatConversation(conversation);
-  return `你是一个知识管理助手。请将以下与大模型的对话精简处理，保留对话结构但去除冗余内容。
+export const CONDENSED_PROMPT_TPL = `你是一个知识管理助手。请将以下与大模型的对话精简处理，保留对话结构但去除冗余内容。
 
 要求:
 1. 生成一个简洁、描述性的标题
@@ -102,12 +111,13 @@ export function condensedPrompt(conversation: ExtractedConversation): string {
 
 以下是对话内容:
 
-${formatted}`;
+{{conversation}}`;
+
+export function condensedPrompt(conversation: ExtractedConversation): string {
+  return CONDENSED_PROMPT_TPL.replace('{{conversation}}', formatConversation(conversation));
 }
 
-export function knowledgePrompt(conversation: ExtractedConversation): string {
-  const formatted = formatConversation(conversation);
-  return `你是一个知识管理助手。请从以下与大模型的对话中提炼出独立的知识点。
+export const KNOWLEDGE_PROMPT_TPL = `你是一个知识管理助手。请从以下与大模型的对话中提炼出独立的知识点。
 
 要求:
 1. 生成一个简洁、描述性的标题
@@ -137,5 +147,8 @@ export function knowledgePrompt(conversation: ExtractedConversation): string {
 
 以下是对话内容:
 
-${formatted}`;
+{{conversation}}`;
+
+export function knowledgePrompt(conversation: ExtractedConversation): string {
+  return KNOWLEDGE_PROMPT_TPL.replace('{{conversation}}', formatConversation(conversation));
 }

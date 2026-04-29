@@ -1,10 +1,10 @@
 import type { ExtractedConversation, SummarizerConfig, SummaryMode, SummaryResult } from '../shared/types';
 import { structuredPrompt, condensedPrompt, knowledgePrompt, formatConversation } from './prompts';
 
-function buildPrompt(conversation: ExtractedConversation, mode: SummaryMode, customPrompt?: string): string {
+function buildPrompt(conversation: ExtractedConversation, mode: SummaryMode, modePrompt?: string): string {
   const formatted = formatConversation(conversation);
-  if (customPrompt && customPrompt.trim()) {
-    return customPrompt.replace(/\{\{conversation\}\}/g, formatted);
+  if (modePrompt && modePrompt.trim()) {
+    return modePrompt.replace(/\{\{conversation\}\}/g, formatted);
   }
   switch (mode) {
     case 'structured':
@@ -46,7 +46,7 @@ const PROVIDER_DEFAULTS: Record<string, OpenAICompatibleDefaults> = {
   custom: { baseUrl: '', model: 'llama3', errorPrefix: 'Custom API' },
 };
 
-const REQUEST_TIMEOUT_MS = 10_000;
+const DEFAULT_TIMEOUT_MS = 60_000;
 
 async function callOpenAICompatible(
   prompt: string,
@@ -66,8 +66,9 @@ async function callOpenAICompatible(
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (config.apiKey) headers['Authorization'] = `Bearer ${config.apiKey}`;
 
+  const timeoutMs = config.timeoutMs || DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(url, {
@@ -90,7 +91,7 @@ async function callOpenAICompatible(
     return content;
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error(`${defaults.errorPrefix} request timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
+      throw new Error(`${defaults.errorPrefix} request timed out after ${timeoutMs / 1000}s`);
     }
     throw err;
   } finally {
@@ -116,8 +117,9 @@ async function callAnthropic(prompt: string, config: SummarizerConfig): Promise<
     messages: [{ role: 'user', content: prompt }],
   };
 
+  const timeoutMs = config.timeoutMs || DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(url, {
@@ -140,7 +142,7 @@ async function callAnthropic(prompt: string, config: SummarizerConfig): Promise<
     return content;
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new Error(`Anthropic API request timed out after ${REQUEST_TIMEOUT_MS / 1000}s`);
+      throw new Error(`Anthropic API request timed out after ${timeoutMs / 1000}s`);
     }
     throw err;
   } finally {
@@ -152,9 +154,9 @@ export async function summarize(
   conversation: ExtractedConversation,
   config: SummarizerConfig,
   mode: SummaryMode,
-  customPrompt?: string,
+  modePrompt?: string,
 ): Promise<SummaryResult> {
-  const prompt = buildPrompt(conversation, mode, customPrompt);
+  const prompt = buildPrompt(conversation, mode, modePrompt);
 
   let raw: string;
   try {
@@ -167,7 +169,8 @@ export async function summarize(
       case 'local':
       case 'custom': {
         const defaults = PROVIDER_DEFAULTS[config.provider];
-        raw = await callOpenAICompatible(prompt, config, defaults!);
+        if (!defaults) throw new Error(`Unknown provider: ${config.provider}`);
+        raw = await callOpenAICompatible(prompt, config, defaults);
         break;
       }
       default:

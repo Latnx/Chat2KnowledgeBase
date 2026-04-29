@@ -15,7 +15,8 @@ export function normalizeWhitespace(text: string): string {
 export function getCookieValue(name: string): string {
   const parts = (`; ${document.cookie}`).split(`; ${name}=`);
   if (parts.length !== 2) return '';
-  return parts.pop()!.split(';').shift() || '';
+  const matched = parts[1]?.split(';')[0];
+  return matched || '';
 }
 
 function parseJsonSafely(text: string): unknown {
@@ -30,7 +31,7 @@ export function collectStatePayloads(globalObject: Window & typeof globalThis): 
   ];
 
   for (const key of stateKeys) {
-    const value = (globalObject as any)[key];
+    const value = (globalObject as unknown as Record<string, unknown>)[key];
     if (value && typeof value === 'object') {
       payloads.push({ source: `window.${key}`, value });
     }
@@ -79,7 +80,7 @@ export function flattenStateText(value: unknown): string {
   const preferredKeys = ['text', 'parts', 'content', 'message', 'body', 'value', 'description', 'caption'];
   for (const key of preferredKeys) {
     if (key in (value as object)) {
-      const text = flattenStateText((value as any)[key]);
+      const text = flattenStateText((value as Record<string, unknown>)[key]);
       if (text) return text;
     }
   }

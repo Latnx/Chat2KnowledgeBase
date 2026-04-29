@@ -1,37 +1,38 @@
 import { useEffect, useState } from 'react';
-import type { AppSettings, SummarizerConfig, Platform, RestApiConfig } from '@/src/shared/types';
-import { DEFAULT_SETTINGS, PLATFORM_CONFIG } from '@/src/shared/types';
-import { loadSettings, saveSettings } from '@/src/shared/storage';
-import { deepMerge } from '@/src/shared/utils';
+import type { SummarizerConfig, Platform, RestApiConfig, AppSettings, SummaryMode } from '@/src/shared/types';
+import { PLATFORM_CONFIG } from '@/src/shared/types';
+import { useAppStore } from '@/src/shared/store';
+import { STRUCTURED_PROMPT_TPL, CONDENSED_PROMPT_TPL, KNOWLEDGE_PROMPT_TPL } from '@/src/summarizer/prompts';
 
 type Tab = 'summarizer' | 'export' | 'platforms';
 
 function App() {
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const settings = useAppStore((s) => s.settings);
+  const initSettings = useAppStore((s) => s.initSettings);
+  const updateSettings = useAppStore((s) => s.updateSettings);
+
   const [activeTab, setActiveTab] = useState<Tab>('summarizer');
   const [saved, setSaved] = useState(false);
   const [showKey, setShowKey] = useState(false);
 
   useEffect(() => {
-    loadSettings().then(setSettings);
+    initSettings();
   }, []);
 
-  async function handleSave(partial?: Partial<AppSettings>) {
-    const updated = partial ? deepMerge(settings, partial) : settings;
-    setSettings(updated);
-    await saveSettings(updated);
+  async function handleSave(partial?: Partial<AppSettings>): Promise<void> {
+    await updateSettings(partial ?? {});
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   }
 
-  function updateSummarizer(partial: Partial<SummarizerConfig>) {
-    const updated = { ...settings.summarizer, ...partial };
-    handleSave({ summarizer: updated } as Partial<AppSettings>);
+  function updateSummarizer(partial: Partial<SummarizerConfig>): void {
+    const merged = { ...settings.summarizer, ...partial };
+    handleSave({ summarizer: merged });
   }
 
-  function updateRestApi(partial: Partial<RestApiConfig>) {
-    const updated = { ...settings.restApi, ...partial };
-    handleSave({ restApi: updated });
+  function updateRestApi(partial: Partial<RestApiConfig>): void {
+    const merged = { ...settings.restApi, ...partial };
+    handleSave({ restApi: merged });
   }
 
   const tabs: { key: Tab; label: string }[] = [
@@ -68,120 +69,127 @@ function App() {
       )}
 
       {activeTab === 'summarizer' && (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           <div className="bg-white rounded-lg border border-slate-200 p-4">
-            <h2 className="text-sm font-semibold mb-3">API 提供商</h2>
-            {(['openai', 'anthropic', 'deepseek', 'local', 'custom'] as const).map((provider) => (
-              <label key={provider} className="flex items-center gap-2 text-sm mb-2 cursor-pointer">
-                <input
-                  type="radio"
-                  name="provider"
-                  value={provider}
-                  checked={settings.summarizer.provider === provider}
-                  onChange={(e) => updateSummarizer({ provider: e.target.value as SummarizerConfig['provider'] })}
-                  className="accent-indigo-600"
-                />
-                <span>
-                  {provider === 'openai' && 'OpenAI'}
-                  {provider === 'anthropic' && 'Anthropic'}
-                  {provider === 'deepseek' && 'DeepSeek'}
-                  {provider === 'local' && '本地模型 (Ollama)'}
-                  {provider === 'custom' && '自定义端点'}
-                </span>
-              </label>
-            ))}
-          </div>
+            <h2 className="text-sm font-semibold mb-2">AI 设置</h2>
 
-          <div className="bg-white rounded-lg border border-slate-200 p-4">
-            <h2 className="text-sm font-semibold mb-3">API 配置</h2>
-
-            {(settings.summarizer.provider === 'openai' ||
-              settings.summarizer.provider === 'anthropic' ||
-              settings.summarizer.provider === 'deepseek' ||
-              settings.summarizer.provider === 'custom') && (
-              <div className="mb-3">
-                <label className="block text-xs text-slate-500 mb-1">API Key</label>
-                <div className="flex gap-2">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 mb-3">
+              {(['openai', 'anthropic', 'deepseek', 'local', 'custom'] as const).map((provider) => (
+                <label key={provider} className="flex items-center gap-1.5 text-sm cursor-pointer">
                   <input
-                    type={showKey ? 'text' : 'password'}
-                    value={settings.summarizer.apiKey ?? ''}
-                    onChange={(e) => updateSummarizer({ apiKey: e.target.value })}
-                    className="flex-1 px-3 py-1.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"
-                    placeholder={settings.summarizer.provider === 'openai' ? 'sk-...' : settings.summarizer.provider === 'deepseek' ? 'sk-...' : 'sk-ant-...'}
+                    type="radio"
+                    name="provider"
+                    value={provider}
+                    checked={settings.summarizer.provider === provider}
+                    onChange={(e) => updateSummarizer({ provider: e.target.value as SummarizerConfig['provider'] })}
+                    className="accent-indigo-600"
                   />
-                  <button
-                    onClick={() => setShowKey(!showKey)}
-                    className="px-3 py-1.5 rounded text-xs border border-slate-300 text-slate-600 hover:bg-slate-50"
-                  >
-                    {showKey ? '隐藏' : '显示'}
-                  </button>
-                </div>
-              </div>
-            )}
+                  <span className="text-xs">
+                    {provider === 'openai' && 'OpenAI'}
+                    {provider === 'anthropic' && 'Anthropic'}
+                    {provider === 'deepseek' && 'DeepSeek'}
+                    {provider === 'local' && 'Ollama'}
+                    {provider === 'custom' && '自定义'}
+                  </span>
+                </label>
+              ))}
+            </div>
 
-            {(settings.summarizer.provider === 'local' || settings.summarizer.provider === 'custom') && (
-              <div className="mb-3">
-                <label className="block text-xs text-slate-500 mb-1">API 地址</label>
+            <hr className="border-slate-100 mb-3" />
+
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+              {(settings.summarizer.provider === 'openai' ||
+                settings.summarizer.provider === 'anthropic' ||
+                settings.summarizer.provider === 'deepseek' ||
+                settings.summarizer.provider === 'custom') && (
+                <div className="col-span-2">
+                  <label className="block text-xs text-slate-500 mb-1">API Key</label>
+                  <div className="flex gap-2">
+                    <input
+                      type={showKey ? 'text' : 'password'}
+                      value={settings.summarizer.apiKey ?? ''}
+                      onChange={(e) => updateSummarizer({ apiKey: e.target.value })}
+                      className="flex-1 px-3 py-1.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"
+                      placeholder={settings.summarizer.provider === 'openai' ? 'sk-...' : settings.summarizer.provider === 'deepseek' ? 'sk-...' : 'sk-ant-...'}
+                    />
+                    <button
+                      onClick={() => setShowKey(!showKey)}
+                      className="px-3 py-1.5 rounded text-xs border border-slate-300 text-slate-600 hover:bg-slate-50"
+                    >
+                      {showKey ? '隐藏' : '显示'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {(settings.summarizer.provider === 'local' || settings.summarizer.provider === 'custom') && (
+                <div className="col-span-2">
+                  <label className="block text-xs text-slate-500 mb-1">API 地址</label>
+                  <input
+                    type="text"
+                    value={settings.summarizer.baseUrl ?? ''}
+                    onChange={(e) => updateSummarizer({ baseUrl: e.target.value })}
+                    className="w-full px-3 py-1.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"
+                    placeholder={settings.summarizer.provider === 'local' ? 'http://localhost:11434' : 'https://api.example.com'}
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">模型</label>
                 <input
                   type="text"
-                  value={settings.summarizer.baseUrl ?? ''}
-                  onChange={(e) => updateSummarizer({ baseUrl: e.target.value })}
+                  value={settings.summarizer.model ?? ''}
+                  onChange={(e) => updateSummarizer({ model: e.target.value })}
                   className="w-full px-3 py-1.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"
-                  placeholder={settings.summarizer.provider === 'local' ? 'http://localhost:11434' : 'https://api.example.com'}
+                  placeholder={
+                    settings.summarizer.provider === 'openai' ? 'gpt-4o-mini' :
+                    settings.summarizer.provider === 'anthropic' ? 'claude-sonnet-4-20250514' :
+                    settings.summarizer.provider === 'deepseek' ? 'deepseek-chat' :
+                    'llama3'
+                  }
                 />
               </div>
-            )}
 
-            <div className="mb-3">
-              <label className="block text-xs text-slate-500 mb-1">模型</label>
-              <input
-                type="text"
-                value={settings.summarizer.model ?? ''}
-                onChange={(e) => updateSummarizer({ model: e.target.value })}
-                className="w-full px-3 py-1.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"
-                placeholder={
-                  settings.summarizer.provider === 'openai' ? 'gpt-4o-mini' :
-                  settings.summarizer.provider === 'anthropic' ? 'claude-sonnet-4-20250514' :
-                  settings.summarizer.provider === 'deepseek' ? 'deepseek-chat' :
-                  'llama3'
-                }
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-slate-500 mb-1">最大 Token 数</label>
-              <input
-                type="number"
-                value={settings.summarizer.maxTokens ?? 4096}
-                onChange={(e) => updateSummarizer({ maxTokens: Number(e.target.value) })}
-                className="w-full px-3 py-1.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"
-              />
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">最大 Token 数</label>
+                <input
+                  type="number"
+                  value={settings.summarizer.maxTokens ?? 4096}
+                  onChange={(e) => updateSummarizer({ maxTokens: Number(e.target.value) })}
+                  className="w-full px-3 py-1.5 rounded border border-slate-300 text-sm focus:outline-none focus:border-indigo-500"
+                />
+              </div>
             </div>
           </div>
 
           <div className="bg-white rounded-lg border border-slate-200 p-4">
-            <h2 className="text-sm font-semibold mb-3">自定义 Prompt</h2>
-            <p className="text-xs text-slate-400 mb-2">
-              自定义 AI 总结的提示词。使用 {'{{'}conversation{'}}'} 作为对话内容的占位符。留空则使用默认 prompt。
-            </p>
-            <textarea
-              value={settings.customPrompt}
-              onChange={(e) => handleSave({ ...settings, customPrompt: e.target.value })}
-              rows={12}
-              className="w-full px-3 py-2 rounded border border-slate-300 text-sm font-mono focus:outline-none focus:border-indigo-500 resize-y"
-              placeholder="留空使用默认 prompt..."
-            />
-            <div className="mt-2 flex justify-between">
-              <button
-                onClick={() => handleSave({ ...settings, customPrompt: '' })}
-                className="text-xs text-indigo-600 hover:text-indigo-800"
-              >
-                重置为默认
-              </button>
-              <span className="text-xs text-slate-400">
-                {'{{'}conversation{'}}'} = 对话内容
-              </span>
-            </div>
+            <h2 className="text-sm font-semibold mb-2">自定义 Prompt</h2>
+            <p className="text-xs text-slate-400 mb-3">直接编辑模板，使用 {'{{'}conversation{'}}'} 占位符</p>
+
+            {([
+              { mode: 'structured' as SummaryMode, label: '结构化总结', tpl: STRUCTURED_PROMPT_TPL },
+              { mode: 'condensed' as SummaryMode, label: '原文精简', tpl: CONDENSED_PROMPT_TPL },
+              { mode: 'knowledge' as SummaryMode, label: '知识提炼', tpl: KNOWLEDGE_PROMPT_TPL },
+            ]).map(({ mode, label, tpl }) => (
+              <div key={mode} className="mb-3 last:mb-0">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-medium text-slate-600">{label}</span>
+                  <button
+                    onClick={() => handleSave({ modePrompts: { ...settings.modePrompts, [mode]: '' } })}
+                    className="text-xs text-indigo-600 hover:text-indigo-800"
+                  >
+                    恢复默认
+                  </button>
+                </div>
+                <textarea
+                  value={settings.modePrompts[mode] || tpl}
+                  onChange={(e) => handleSave({ modePrompts: { ...settings.modePrompts, [mode]: e.target.value } })}
+                  rows={6}
+                  className="w-full px-3 py-2 rounded border border-slate-300 text-xs font-mono focus:outline-none focus:border-indigo-500 resize-y"
+                />
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -320,11 +328,11 @@ function App() {
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-800">
             <strong>平台状态：</strong>
             <ul className="mt-2 text-xs space-y-1">
-              <li>ChatGPT - 已支持 (State + DOM 提取)</li>
-              <li>Claude - 开发中</li>
-              <li>Gemini - 开发中</li>
-              <li>DeepSeek - 开发中</li>
-              <li>Qwen - 开发中</li>
+              <li>ChatGPT - 已支持 (API + State + DOM 提取)</li>
+              <li>Claude - 已支持 (API + DOM 提取)</li>
+              <li>Gemini - 已支持 (State + DOM 提取)</li>
+              <li>DeepSeek - 已支持 (API + DOM 提取)</li>
+              <li>Qwen - 已支持 (State + DOM 提取)</li>
             </ul>
           </div>
         </div>

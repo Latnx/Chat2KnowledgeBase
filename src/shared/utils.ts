@@ -1,9 +1,24 @@
+import { PLATFORM_CONFIG } from './types';
 import type { Platform } from './types';
 
 const INVALID_CHAR_REGEX = /[\u0000-\u001F"#\$%&\*\+,:;<=>?\[\]^`\{|\}\/\\]/g;
+const MAX_FILENAME_LENGTH = 80;
 
 export function sanitizeFileName(name: string): string {
-  return name.replaceAll(INVALID_CHAR_REGEX, '_').trim().slice(0, 80);
+  return name.replaceAll(INVALID_CHAR_REGEX, '_').trim().slice(0, MAX_FILENAME_LENGTH);
+}
+
+function extractHost(urlPattern: string): string {
+  return urlPattern.replace(/^https?:\/\//, '').replace(/\/\*$/, '');
+}
+
+export function detectPlatform(url: string): Platform | null {
+  for (const [key, cfg] of Object.entries(PLATFORM_CONFIG)) {
+    if (cfg.urlPattern.some((pattern) => url.includes(extractHost(pattern)))) {
+      return key as Platform;
+    }
+  }
+  return null;
 }
 
 export function yamlEscape(s: string): string {
@@ -32,16 +47,6 @@ export function formatDatePrefix(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
-export function detectPlatform(url: string): Platform | null {
-  if (url.includes('chatgpt.com')) return 'chatgpt';
-  if (url.includes('claude.ai')) return 'claude';
-  if (url.includes('gemini.google.com')) return 'gemini';
-  if (url.includes('chat.deepseek.com')) return 'deepseek';
-  if (url.includes('tongyi.aliyun.com') || url.includes('qwenlm.com')) return 'qwen';
-  return null;
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function deepMerge<T extends object>(target: T, source: Partial<T>): T {
   const result = { ...target } as Record<string, unknown>;
   for (const key of Object.keys(source)) {
