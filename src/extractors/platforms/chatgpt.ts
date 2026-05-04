@@ -5,6 +5,29 @@ import {
   collectStatePayloads, walkStateObjects, flattenStateText, normalizeWhitespace,
 } from '../utils';
 
+const TIMESTAMP_KEYS = ['create_time', 'created_at', 'timestamp', 'time', 'createdAt'];
+
+function tryExtractTimestamp(obj: Record<string, unknown>): string | undefined {
+  for (const key of TIMESTAMP_KEYS) {
+    const val = obj[key];
+    if (val === undefined || val === null) continue;
+    if (typeof val === 'number') {
+      const dt = new Date(val > 1e12 ? val : val * 1000);
+      if (!isNaN(dt.getTime())) return dt.toISOString();
+    }
+    if (typeof val === 'string') {
+      const parsed = new Date(val);
+      if (!isNaN(parsed.getTime())) return parsed.toISOString();
+      const num = Number(val);
+      if (!isNaN(num)) {
+        const dt = new Date(num > 1e12 ? num : num * 1000);
+        if (!isNaN(dt.getTime())) return dt.toISOString();
+      }
+    }
+  }
+  return undefined;
+}
+
 export const chatgptAdapter: PlatformAdapter = {
   id: 'chatgpt',
   hostPatterns: ['chatgpt.com'],
@@ -56,14 +79,16 @@ export const chatgptAdapter: PlatformAdapter = {
         if (seen.has(key)) return;
         seen.add(key);
 
-        messages.push({ role: role as 'user' | 'assistant', content });
+        const timestamp = tryExtractTimestamp(msg as Record<string, unknown>) || tryExtractTimestamp(node);
+        messages.push({ role: role as 'user' | 'assistant', content, timestamp });
       });
     });
 
     return { messages, strategyId: 'chatgpt-state' };
   },
-  inferAuthor(messageNode, _authorElement, textContent) {
-    const role = messageNode.getAttribute('data-message-author-role');
+  inferAuthor(messageNode, authorElement, textContent) {
+    const role = messageNode.getAttribute('data-message-author-role')
+      || authorElement?.getAttribute('data-message-author-role');
     if (role === 'user' || role === 'assistant') return role;
     if (/^you\b/i.test(textContent)) return 'user';
     if (/chatgpt/i.test(textContent)) return 'assistant';

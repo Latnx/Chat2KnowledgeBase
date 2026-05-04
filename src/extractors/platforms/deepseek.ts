@@ -77,6 +77,18 @@ export const deepseekAdapter: PlatformAdapter = {
       const mappedRole = role === 'USER' ? 'user' as const : role === 'ASSISTANT' ? 'assistant' as const : null;
       if (!mappedRole) continue;
 
+      let timestamp: string | undefined;
+      for (const field of ['created_at', 'timestamp', 'insert_time', 'create_time', 'ctime', 'time']) {
+        const raw = (msg as Record<string, unknown>)[field];
+        if (typeof raw === 'number' || typeof raw === 'string') {
+          let ts = typeof raw === 'string' ? Number(raw) : raw;
+          if (!Number.isFinite(ts) || ts <= 0) continue;
+          if (ts < 1e10) ts *= 1000;
+          timestamp = new Date(ts).toISOString();
+          break;
+        }
+      }
+
       let content = '';
       if (Array.isArray(msg.fragments)) {
         content = (msg.fragments as Array<{ type: string; content?: string }>)
@@ -90,14 +102,16 @@ export const deepseekAdapter: PlatformAdapter = {
         );
       }
 
-      if (content) messages.push({ role: mappedRole, content });
+      if (content) messages.push({ role: mappedRole, content, timestamp });
     }
 
     return { messages, strategyId: 'deepseek-api' };
   },
-  inferAuthor(messageNode, _authorElement, textContent) {
+  inferAuthor(messageNode, authorElement, textContent) {
     if (messageNode.matches("[data-role='user'], [data-author='user']")) return 'user';
+    if (authorElement?.matches("[data-role='user'], [data-author='user']")) return 'user';
     if (messageNode.matches("[data-role='assistant'], [data-author='assistant']")) return 'assistant';
+    if (authorElement?.matches("[data-role='assistant'], [data-author='assistant']")) return 'assistant';
     if (/^you\b/i.test(textContent)) return 'user';
     if (/deepseek/i.test(textContent)) return 'assistant';
     return null;

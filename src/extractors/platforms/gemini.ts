@@ -5,6 +5,37 @@ import {
   collectStatePayloads, walkStateObjects, flattenStateText, normalizeWhitespace,
 } from '../utils';
 
+function toIsoString(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    const epoch = Number(trimmed);
+    if (!isNaN(epoch) && epoch > 1e9) {
+      return epoch > 1e12
+        ? new Date(epoch).toISOString()
+        : new Date(epoch * 1000).toISOString();
+    }
+    const d = new Date(trimmed);
+    if (!isNaN(d.getTime())) return d.toISOString();
+    return undefined;
+  }
+
+  if (typeof value === 'number' && value > 1e9) {
+    return value > 1e12
+      ? new Date(value).toISOString()
+      : new Date(value * 1000).toISOString();
+  }
+
+  return undefined;
+}
+
+function extractTimestamp(node: Record<string, unknown>): string | undefined {
+  return toIsoString(
+    node['timestamp'] ?? node['time'] ?? node['created_at'] ?? node['date'] ?? node['createdTime'],
+  );
+}
+
 export const geminiAdapter: PlatformAdapter = {
   id: 'gemini',
   hostPatterns: ['gemini.google.com'],
@@ -34,11 +65,13 @@ export const geminiAdapter: PlatformAdapter = {
 
     collectStatePayloads(globalObject).forEach(({ value }) => {
       walkStateObjects(value, (node) => {
+        const timestamp = extractTimestamp(node);
+
         if (typeof node['query'] === 'string' && String(node['query']).trim()) {
-          addMessage(messages, seen, 'user', normalizeWhitespace(node['query'] as string));
+          addMessage(messages, seen, 'user', normalizeWhitespace(node['query'] as string), timestamp);
         }
         if (typeof node['response'] === 'string' && String(node['response']).trim()) {
-          addMessage(messages, seen, 'assistant', normalizeWhitespace(node['response'] as string));
+          addMessage(messages, seen, 'assistant', normalizeWhitespace(node['response'] as string), timestamp);
         }
 
         const rawRole = `${node['author'] || node['role'] || node['sender'] || ''}`.toLowerCase();
@@ -54,15 +87,17 @@ export const geminiAdapter: PlatformAdapter = {
           flattenStateText(node['text']) ||
           flattenStateText(node['message']),
         );
-        addMessage(messages, seen, role, content);
+        addMessage(messages, seen, role, content, timestamp);
       });
     });
 
     return { messages, strategyId: 'gemini-state' };
   },
-  inferAuthor(messageNode, _authorElement, textContent) {
+  inferAuthor(messageNode, authorElement, textContent) {
     if (messageNode.tagName === 'USER-QUERY' || messageNode.classList.contains('query-content')) return 'user';
+    if (authorElement?.tagName === 'USER-QUERY' || authorElement?.classList.contains('query-content')) return 'user';
     if (messageNode.tagName === 'MODEL-RESPONSE' || messageNode.classList.contains('model-response')) return 'assistant';
+    if (authorElement?.tagName === 'MODEL-RESPONSE' || authorElement?.classList.contains('model-response')) return 'assistant';
     if (/you said/i.test(textContent)) return 'user';
     if (/gemini/i.test(textContent)) return 'assistant';
     return null;

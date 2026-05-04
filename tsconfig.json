@@ -6,6 +6,8 @@
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
     "forceConsistentCasingInFileNames": true,
-    "noPropertyAccessFromIndexSignature": true
-  }
+    "noPropertyAccessFromIndexSignature": true,
+    "types": ["vitest/globals"]
+  },
+  "exclude": ["**/__tests__/**"]
 }

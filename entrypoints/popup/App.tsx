@@ -243,7 +243,15 @@ function App() {
       <div className="pt-2 border-t border-[var(--color-border)] text-center">
         <a
           href="#"
-          onClick={(e) => { e.preventDefault(); browser.runtime.openOptionsPage(); }}
+          onClick={async (e) => {
+            e.preventDefault();
+            await browser.windows.create({
+              url: browser.runtime.getURL('/options.html'),
+              type: 'popup',
+              width: 560,
+              height: 700,
+            });
+          }}
           className="text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-primary)]"
         >
           设置

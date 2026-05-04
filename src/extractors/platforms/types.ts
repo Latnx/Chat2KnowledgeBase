@@ -29,10 +29,18 @@ export interface PlatformAdapter {
   inferAuthor: (messageNode: Element, authorElement: Element | null, textContent: string) => string | null;
 }
 
-export function addMessage(messages: ExtractedMessage[], seen: Set<string>, role: 'user' | 'assistant', content: string): void {
+export function addMessage(
+  messages: ExtractedMessage[],
+  seen: Set<string>,
+  role: 'user' | 'assistant',
+  content: string,
+  timestamp?: string,
+): void {
   if (!content) return;
   const key = `${role}::${content.slice(0, 160)}`;
   if (seen.has(key)) return;
   seen.add(key);
-  messages.push({ role, content });
+  const msg: ExtractedMessage = { role, content };
+  if (timestamp) msg.timestamp = timestamp;
+  messages.push(msg);
 }

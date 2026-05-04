@@ -105,10 +105,6 @@ export function firstMatch(root: Element, selectors: string[]): HTMLElement | nu
   return null;
 }
 
-export function matchesAnySelector(el: Element, selectors: string[]): boolean {
-  return selectors.some((s) => s && (el.matches(s) || Boolean(el.closest(s))));
-}
-
 function joinTextSegments(segments: string[]): string {
   return segments.reduce((out, seg) => {
     if (!seg) return out;
@@ -177,9 +173,8 @@ function cloneWithoutUiNoise(element: Element, removableSelectors: string[]): El
 export function getCleanText(element: Element, removableSelectors: string[], headerCleanupPatterns: RegExp[]): string {
   if (!element) return '';
   const clone = cloneWithoutUiNoise(element, removableSelectors);
-  const rawText = (clone as HTMLElement).innerText?.trim()
-    ? (clone as HTMLElement).innerText
-    : extractStructuredText(clone as unknown as ChildNode);
+  const rawText = extractStructuredText(clone as unknown as ChildNode)
+    || (clone as HTMLElement).textContent?.trim() || '';
   let text = normalizeMarkdownText(rawText);
   for (const pattern of headerCleanupPatterns) {
     text = text.replace(pattern, '').trim();
@@ -188,7 +183,10 @@ export function getCleanText(element: Element, removableSelectors: string[], hea
 }
 
 export function stableMessageKey(author: string, content: string): string {
-  return `${author}::${content.slice(0, 160)}`;
+  const hash = content.length > 160
+    ? `${content.slice(0, 80)}|${content.length}|${content.slice(-80)}`
+    : content;
+  return `${author}::${hash}`;
 }
 
 export function dedupeMessages<T extends { author?: string; role?: string; content: string }>(messages: T[]): T[] {
@@ -206,35 +204,105 @@ export function inferAlternatingAuthor(index: number, userLabel: string, assista
   return index % 2 === 0 ? userLabel : assistantLabel;
 }
 
-function countMessagesInCandidate(candidate: Element, messageSelectors: string[]): number {
-  return queryAll(candidate, messageSelectors).length;
+/**
+ * Walks up from an element's parent to find the first ancestor that is actually
+ * scrollable (overflow-y: auto/scroll AND scrollHeight > clientHeight).
+ * Used by getBestScroller to find the chat scroll container starting from a
+ * known message element — this naturally excludes sidebars since they are
+ * never ancestors of chat messages.
+ * 
+ * Based on the approach used by scroll-minimap-for-chatgpt, light-session,
+ * chatgpt-conversation-timeline, and Ophel (urzeye/ophel).
+ */
+function getScrollableAncestor(element: Element): HTMLElement | null {
+  let el: Element | null = element.parentElement;
+  while (el && el !== document.body && el !== document.documentElement) {
+    const style = window.getComputedStyle(el);
+    if ((style.overflowY === 'auto' || style.overflowY === 'scroll')
+        && el.scrollHeight > el.clientHeight) {
+      return el as HTMLElement;
+    }
+    // Stop if we hit a known sidebar container
+    if (el.matches('aside, nav, [role="navigation"], #history, #stage-slideover-sidebar')) {
+      return null;
+    }
+    el = el.parentElement;
+  }
+  return null;
 }
 
-export function getBestScroller(root: Document | Element, preferredScrollSelectors: string[], excludedScrollSelectors: string[]): HTMLElement {
-  const scrollers = Array.from((root as Document).querySelectorAll?.('*') || (root as Element).querySelectorAll?.('*') || []).filter((el) => {
-    const style = window.getComputedStyle(el);
-    return el.scrollHeight > el.clientHeight && (style.overflowY === 'auto' || style.overflowY === 'scroll');
-  });
+export function getBestScroller(
+  root: Document | Element,
+  _preferredScrollSelectors: string[],
+  _excludedScrollSelectors: string[],
+  messageSelectors: string[] = [],
+): HTMLElement {
+  const doc = (root as Document).querySelectorAll
+    ? (root as Document)
+    : document;
 
-  if (scrollers.length === 0) {
-    return (root as Document).scrollingElement as HTMLElement
-      || (root as Document).documentElement as HTMLElement
-      || document.body;
+  // Step 1: Walk up from a known chat message element.
+  // This is the proven approach used by scroll-minimap-for-chatgpt,
+  // light-session, chatgpt-conversation-timeline, and Ophel.
+  // Sidebars are NEVER ancestors of chat messages, so this naturally
+  // excludes them without needing CSS class exclusion.
+  for (const selector of messageSelectors) {
+    const msg = doc.querySelector(selector);
+    if (msg) {
+      const scroller = getScrollableAncestor(msg);
+      if (scroller) return scroller;
+    }
   }
 
-  const candidates = scrollers.map((el) => {
-    const msgCount = countMessagesInCandidate(el, []);
-    const preferredBonus = matchesAnySelector(el, preferredScrollSelectors) ? 80 : 0;
-    const mainBonus = el.tagName === 'MAIN' || el.getAttribute('role') === 'main' ? 30 : 0;
-    const exclusionPenalty = matchesAnySelector(el, excludedScrollSelectors) ? 120 : 0;
-    const score = msgCount * 50 + preferredBonus + mainBonus + Math.min(el.clientHeight, 1600) / 10 + Math.min(el.scrollHeight, 20000) / 200 - exclusionPenalty;
-    return { el, score };
-  });
+  // Step 2: Fall back to scoping within <main> or known chat root.
+  // Used by light-session and steipete/oracle.
+  const chatRoot = doc.querySelector('main')
+    || doc.querySelector('[role="main"]')
+    || doc.querySelector('[data-testid="chat-thread"]');
 
-  candidates.sort((a, b) => b.score - a.score);
-  return (candidates[0]?.el as HTMLElement) || document.body;
+  if (chatRoot) {
+    const scroller = getScrollableAncestor(chatRoot);
+    if (scroller) return scroller;
+    // If chatRoot itself is the scroll container
+    const style = window.getComputedStyle(chatRoot);
+    if ((style.overflowY === 'auto' || style.overflowY === 'scroll')
+        && chatRoot.scrollHeight > chatRoot.clientHeight) {
+      return chatRoot as HTMLElement;
+    }
+  }
+
+  // Step 3: Last resort — document.scrollingElement.
+  return doc.scrollingElement as HTMLElement
+    || doc.documentElement as HTMLElement
+    || document.body;
 }
 
 export function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  options: { maxRetries: number; baseDelayMs: number },
+): Promise<T> {
+  const { maxRetries, baseDelayMs } = options;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxRetries) {
+        const delay = baseDelayMs * Math.pow(2, attempt);
+        console.warn(
+          `[ChatToNote] Retry attempt ${attempt + 1}/${maxRetries} for API extraction failed, retrying in ${delay}ms:`,
+          err,
+        );
+        await wait(delay);
+      }
+    }
+  }
+
+  throw lastError;
 }

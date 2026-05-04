@@ -58,6 +58,20 @@ export const claudeAdapter: PlatformAdapter = {
     const data = await res.json();
     const messages: ExtractedMessage[] = [];
 
+    const toTimestamp = (raw: unknown): string | undefined => {
+      if (raw === undefined || raw === null) return undefined;
+      if (typeof raw === 'number') {
+        // Determine if epoch milliseconds (> 1e12 since ~Sep 2001) or seconds
+        if (raw > 1e12) return new Date(raw).toISOString();
+        return new Date(raw * 1000).toISOString();
+      }
+      if (typeof raw === 'string' && raw.trim()) {
+        const d = new Date(raw);
+        return isNaN(d.getTime()) ? undefined : d.toISOString();
+      }
+      return undefined;
+    };
+
     for (const msg of data.chat_messages || []) {
       const role = msg.sender === 'assistant' ? 'assistant' as const : 'user' as const;
       const blocks = msg.content || [];
@@ -80,14 +94,19 @@ export const claudeAdapter: PlatformAdapter = {
         }
       }
 
+      const timestamp = toTimestamp(msg.created_at ?? msg.updated_at ?? msg.timestamp);
       const content = normalizeWhitespace(parts.join('\n\n'));
-      if (content) messages.push({ role, content });
+      if (content) {
+        const entry: ExtractedMessage = { role, content };
+        if (timestamp) entry.timestamp = timestamp;
+        messages.push(entry);
+      }
     }
 
     return { messages, strategyId: 'claude-api' };
   },
-  inferAuthor(messageNode, _authorElement, textContent) {
-    const testId = messageNode.getAttribute('data-testid') || '';
+  inferAuthor(messageNode, authorElement, textContent) {
+    const testId = messageNode.getAttribute('data-testid') || authorElement?.getAttribute('data-testid') || '';
     if (testId === 'user-message') return 'user';
     if (testId === 'assistant-message') return 'assistant';
     if (messageNode.closest("[data-testid='user-message']")) return 'user';

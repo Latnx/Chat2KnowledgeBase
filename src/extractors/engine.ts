@@ -3,7 +3,7 @@ import type { PlatformAdapter, Strategy } from './platforms';
 import { findAdapter } from './platforms';
 import {
   queryAll, firstMatch, getCleanText, dedupeMessages,
-  stableMessageKey, inferAlternatingAuthor, getBestScroller, wait,
+  stableMessageKey, inferAlternatingAuthor, getBestScroller, wait, withRetry,
 } from './utils';
 
 const SCROLL_MAGIC = { step: 1200, wait: 350, maxUnchanged: 8, minContentLength: 3, maxRoleLength: 30 } as const;
@@ -55,23 +55,17 @@ function pickBestExtraction(
 
   const combinedMessages = dedupeMessages(candidates.flatMap((c) => c.messages));
   candidates.push({ strategyId: 'combined', messages: combinedMessages });
-  candidates.push({ strategyId: 'combined', messages: combinedMessages });
 
   return candidates.sort((a, b) => b.messages.length - a.messages.length)[0]
     || { strategyId: 'none', messages: [] };
 }
 
-async function captureWhileScrolling(
+async function scrollAndCollect(
   root: Document,
   adapter: PlatformAdapter,
-): Promise<{ messages: ExtractedMessage[]; strategyId: string }> {
-  const scroller = getBestScroller(
-    root, adapter.preferredScrollSelectors, adapter.excludedScrollSelectors,
-  );
-  const messagesByStrategy = new Map<string, Map<string, ExtractedMessage>>(
-    adapter.strategies.map((s) => [s.id, new Map()]),
-  );
-
+  scroller: HTMLElement,
+  messagesByStrategy: Map<string, Map<string, ExtractedMessage>>,
+): Promise<void> {
   scroller.scrollTop = 0;
   await wait(500);
 
@@ -95,6 +89,21 @@ async function captureWhileScrolling(
       lastPosition = scroller.scrollTop;
     }
   }
+}
+
+async function captureWhileScrolling(
+  root: Document,
+  adapter: PlatformAdapter,
+): Promise<{ messages: ExtractedMessage[]; strategyId: string }> {
+  const allMessageSelectors = [...new Set(adapter.strategies.flatMap((s) => s.messageSelectors))];
+  const scroller = getBestScroller(
+    root, adapter.preferredScrollSelectors, adapter.excludedScrollSelectors, allMessageSelectors,
+  );
+  const messagesByStrategy = new Map<string, Map<string, ExtractedMessage>>(
+    adapter.strategies.map((s) => [s.id, new Map()]),
+  );
+
+  await scrollAndCollect(root, adapter, scroller, messagesByStrategy);
 
   const candidates = adapter.strategies.map((strategy) => {
     const msgMap = messagesByStrategy.get(strategy.id);
@@ -132,7 +141,7 @@ function extractModel(documentObj: Document): string | undefined {
   );
   for (const badge of badges) {
     const text = badge.textContent?.trim() ?? '';
-    const match = text.match(/\b(GPT-4o?\s*mini|GPT-4o|GPT-4|Claude\s*\S+|Gemini\s*\S+|DeepSeek-\S+|Qwen\s*\S+)\b/i);
+    const match = text.match(/\b(GPT-[0-9.]+\s*\S*|Claude\s*\S+|Gemini\s*\S+|DeepSeek-\S+|Qwen\s*\S+|o[0-9]+(?:-\S+)?)\b/i);
     if (match?.[1]) return match[1];
   }
   return undefined;
@@ -163,12 +172,15 @@ export async function extractConversation(documentObj: Document, globalObject: W
 
   if (adapter.preferApiExtraction && adapter.fetchConversation) {
     try {
-      const apiResult = await adapter.fetchConversation(globalObject);
+      const apiResult = await withRetry(
+        () => adapter.fetchConversation!(globalObject),
+        { maxRetries: 2, baseDelayMs: 1000 },
+      );
       if (apiResult.messages.length > 0) {
         return makeResult(apiResult.messages, apiResult.strategyId, 'api');
       }
     } catch (err) {
-      console.warn(`[ChatToNote] API extraction failed for ${adapter.displayName}, falling back to DOM:`, err);
+      console.warn(`[ChatToNote] All retries exhausted for ${adapter.displayName} API extraction, falling back to DOM:`, err);
     }
   }
 
